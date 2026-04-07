@@ -1,0 +1,77 @@
+services:
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  celery-worker:
+    build: .
+    command: celery -A celery_app worker --loglevel=info --concurrency=4 --hostname=worker@%h
+    environment:
+      REDIS_URL: redis://redis:6379/0
+      OPENAI_API_KEY: ${OPENAI_API_KEY}
+      WHATSAPP_MODEL: ${WHATSAPP_MODEL:-gpt-4.1-nano}
+      EMAIL_MODEL: ${EMAIL_MODEL:-gpt-4.1-mini}
+      VOICE_MODEL: ${VOICE_MODEL:-gpt-4.1-mini}
+      LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY}
+      LANGFUSE_SECRET_KEY: ${LANGFUSE_SECRET_KEY}
+      LANGFUSE_HOST: ${LANGFUSE_HOST:-http://host.docker.internal:3000}
+    depends_on:
+      redis:
+        condition: service_healthy
+    volumes:
+      - worker_data:/data
+    restart: unless-stopped
+
+  celery-beat:
+    build: .
+    command: celery -A celery_app beat --loglevel=info --scheduler celery.beat.PersistentScheduler
+    environment:
+      REDIS_URL: redis://redis:6379/0
+      OPENAI_API_KEY: ${OPENAI_API_KEY}
+      WHATSAPP_MODEL: ${WHATSAPP_MODEL:-gpt-4.1-nano}
+      EMAIL_MODEL: ${EMAIL_MODEL:-gpt-4.1-mini}
+      VOICE_MODEL: ${VOICE_MODEL:-gpt-4.1-mini}
+    depends_on:
+      redis:
+        condition: service_healthy
+      celery-worker:
+        condition: service_started
+    volumes:
+      - beat_data:/data
+    restart: unless-stopped
+
+  api:
+    build: .
+    ports:
+      - "8000:8000"
+    environment:
+      REDIS_URL: redis://redis:6379/0
+      OPENAI_API_KEY: ${OPENAI_API_KEY}
+      WHATSAPP_MODEL: ${WHATSAPP_MODEL:-gpt-4.1-nano}
+      EMAIL_MODEL: ${EMAIL_MODEL:-gpt-4.1-mini}
+      VOICE_MODEL: ${VOICE_MODEL:-gpt-4.1-mini}
+      LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY}
+      LANGFUSE_SECRET_KEY: ${LANGFUSE_SECRET_KEY}
+      LANGFUSE_HOST: ${LANGFUSE_HOST:-http://host.docker.internal:3000}
+    depends_on:
+      redis:
+        condition: service_healthy
+      celery-worker:
+        condition: service_started
+    volumes:
+      - api_data:/data
+    restart: unless-stopped
+
+volumes:
+  redis_data:
+  worker_data:
+  beat_data:
+  api_data:
